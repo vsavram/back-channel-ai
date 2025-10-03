@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  MENTEE
+  MENTOR
+  ADMIN
+}
+
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  password          String
+  role              UserRole
+  stripeCustomerId  String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  profile           Profile?
+  mentorProfile     MentorProfile?
+  bookingsAsMentee  Booking[] @relation("MenteeBookings")
+  bookingsAsMentor  Booking[] @relation("MentorBookings")
+  payments          Payment[]
+  reviews           Review[]
+  mentorTimeSlots   MentorTimeSlot[]
+
+  // Chat relations
+  sentChatRequests     ChatRequest[] @relation("SentChatRequests")
+  receivedChatRequests ChatRequest[] @relation("ReceivedChatRequests")
+  conversations        ConversationParticipant[]
+  sentMessages         Message[]     @relation("SentMessages")
+  messageReads         MessageRead[]
+
+  calendarIntegrations CalendarIntegration[]
+  
+  // Settings relations
+  privacySettings        PrivacySettings?
+  notificationSettings   NotificationSettings?
+  communicationSettings  CommunicationSettings?
+  mentorshipPreferences  MentorshipPreferences?
+  sessions               UserSession[]
+}
+
+model Profile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName      String
+  lastName       String
+  profilePicture String?
+  bio            String?
+  location       String?
+  linkedin       String?
+  dateOfBirth    DateTime?
+  phoneNumber    String?
+  goals          String[] @default([])
+  onboardingCompleted Boolean @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  experiences    Experience[]
+  interests      Interest[]
+  education      Education[]
+  socialLinks    SocialLink[]
+}
+
+model MentorProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company         String
+  jobTitle        String
+  industry        String
+  yearsExperience Int
+  hourlyRate      Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  acceptingBookings Boolean @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  availabilities  Availability[]
+  specialties     Specialty[]
+}
+
+model Experience {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id])
+  company     String
+  title       String
+  location    String?
+  startDate   DateTime
+  endDate     DateTime?
+  description String?
+  isCurrent   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Interest {
+  id        String  @id @default(cuid())
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id])
+  name      String
+}
+
+model Specialty {
+  id              String        @id @default(cuid())
+  mentorProfileId String
+  mentorProfile   MentorProfile @relation(fields: [mentorProfileId], references: [id])
+  name            String
+}
+
+model Availability {
+  id              String        @id @default(cuid())
+  mentorProfileId String
+  mentorProfile   MentorProfile @relation(fields: [mentorProfileId], references: [id])
+  dayOfWeek       Int           // 0-6 (Sunday-Saturday)
+  startTime       String        // HH:MM format
+  endTime         String        // HH:MM format
+  timezone        String
+}
+
+model Booking {
+  id          String        @id @default(cuid())
+  menteeId    String
+  mentee      User          @relation("MenteeBookings", fields: [menteeId], references: [id], onDelete: Cascade)
+  mentorId    String
+  mentor      User          @relation("MentorBookings", fields: [mentorId], references: [id], onDelete: Cascade)
+  status      BookingStatus @default(PENDING)
+  duration    Int           // in minutes (15 or 30)
+  scheduledAt DateTime
+  meetingLink String?
+  notes       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  // Google Meet specific fields
+  googleMeetUrl     String?       // Direct Google Meet link
+  meetingId         String?       // Internal meeting ID for tracking
+
+  // Attendance tracking
+  menteeAttended    Boolean       @default(false)
+  mentorAttended    Boolean       @default(false)
+  actualStartTime   DateTime?
+  actualEndTime     DateTime?
+
+  // Notifications
+  reminderSent      Boolean       @default(false)
+  reminderSentAt    DateTime?
+
+  payment     Payment?
+  review      Review?
+}
+
+// Time slot management for mentors
+model MentorTimeSlot {
+  id              String        @id @default(cuid())
+  mentorId        String
+  mentor          User          @relation(fields: [mentorId], references: [id])
+  startTime       DateTime
+  endTime         DateTime
+  isAvailable     Boolean       @default(true)
+  timezone        String        @default("America/New_York")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  @@index([mentorId, startTime, isAvailable])
+}
+
+model Payment {
+  id                String   @id @default(cuid())
+  bookingId         String   @unique
+  booking           Booking  @relation(fields: [bookingId], references: [id])
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  amount            Decimal  @db.Decimal(10, 2)
+  currency          String   @default("USD")
+  stripePaymentId   String   @unique
+  stripePaymentIntent String?
+  status            String
+  createdAt         DateTime @default(now())
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  bookingId String   @unique
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  rating    Int      // 1-5
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+model Education {
+  id           String    @id @default(cuid())
+  profileId    String
+  profile      Profile   @relation(fields: [profileId], references: [id])
+  institution  String
+  degree       String
+  fieldOfStudy String?
+  country      String?
+  startDate    DateTime
+  endDate      DateTime?
+  isCurrent    Boolean   @default(false)
+  description  String?
+  gpa          String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model SocialLink {
+  id        String   @id @default(cuid())
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id])
+  platform  String   // "LinkedIn", "GitHub", "Twitter", "Portfolio", etc.
+  url       String
+  username  String?
+  createdAt DateTime @default(now())
+}
+
+model ChatRequest {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Users involved
+  senderId   String
+  receiverId String
+  sender     User   @relation("SentChatRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User   @relation("ReceivedChatRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  // Request details
+  message String // Initial message when requesting chat
+  status  ChatRequestStatus @default(PENDING)
+
+  // If accepted, create conversation
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id])
+
+  @@unique([senderId, receiverId])
+  @@map("chat_requests")
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Participants
+  participants ConversationParticipant[]
+  messages     Message[]
+  chatRequests ChatRequest[]
+
+  // Conversation metadata
+  lastMessageAt DateTime?
+  isActive      Boolean  @default(true)
+
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  joinedAt       DateTime @default(now())
+  lastReadAt     DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversationId String
+  senderId       String
+  content        String
+  messageType    MessageType @default(TEXT)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+
+  // Read status
+  readBy MessageRead[]
+
+  @@map("messages")
+}
+
+model MessageRead {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@map("message_reads")
+}
+
+enum ChatRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum MessageType {
+  TEXT
+  BOOKING_LINK
+  SYSTEM
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  MENTORS
+  PRIVATE
+}
+
+enum VideoQuality {
+  LOW
+  MEDIUM
+  HIGH
+  AUTO
+}
+
+model PrivacySettings {
+  id                        String                    @id @default(cuid())
+  userId                    String                    @unique
+  profileVisibility         ProfileVisibility         @default(PUBLIC)
+  showEmail                 Boolean                   @default(false)
+  showPhone                 Boolean                   @default(false)
+  allowDirectMessages       Boolean                   @default(true)
+  allowBookingNotifications Boolean                   @default(true)
+  allowMarketingEmails      Boolean                   @default(false)
+  allowDataAnalytics        Boolean                   @default(true)
+  twoFactorEnabled          Boolean                   @default(false)
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("privacy_settings")
+}
+
+model NotificationSettings {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  emailNotifications    Boolean  @default(true)
+  pushNotifications     Boolean  @default(true)
+  smsNotifications      Boolean  @default(false)
+  bookingReminders      Boolean  @default(true)
+  sessionReminders      Boolean  @default(true)
+  messageNotifications  Boolean  @default(true)
+  paymentNotifications  Boolean  @default(true)
+  platformUpdates       Boolean  @default(true)
+  securityAlerts        Boolean  @default(true)
+  marketingEmails       Boolean  @default(false)
+  reminderTimeBefore    Int      @default(24) // hours before session
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_settings")
+}
+
+model CommunicationSettings {
+  id                  String      @id @default(cuid())
+  userId              String      @unique
+  language            String      @default("en")
+  timezone            String      @default("America/New_York")
+  dateFormat          String      @default("MM/DD/YYYY")
+  timeFormat          String      @default("12h") // "12h" or "24h"
+  videoQuality        VideoQuality @default(AUTO)
+  audioEnabled        Boolean     @default(true)
+  videoEnabled        Boolean     @default(true)
+  screenShareEnabled  Boolean     @default(true)
+  autoJoinMeetings    Boolean     @default(false)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("communication_settings")
+}
+
+model MentorshipPreferences {
+  id                        String   @id @default(cuid())
+  userId                    String   @unique
+  autoAcceptBookings        Boolean  @default(false)
+  requireAdvanceNotice      Int      @default(24) // hours
+  maxSessionsPerDay         Int      @default(5)
+  maxSessionsPerWeek        Int      @default(25)
+  sessionBufferMinutes      Int      @default(15)
+  allowWeekendBookings      Boolean  @default(true)
+  allowEveningBookings      Boolean  @default(true)
+  defaultSessionDuration    Int      @default(30) // minutes
+  googleCalendarIntegrated  Boolean  @default(false)
+  outlookCalendarIntegrated Boolean  @default(false)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mentorship_preferences")
+}
+
+model CalendarIntegration {
+  id           String   @id @default(cuid())
+  userId       String
+  provider     String   // 'google' or 'outlook'
+  accessToken  String
+  refreshToken String
+  email        String
+  connected    Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@map("calendar_integrations")
+}
+
+model UserSession {
+  id         String   @id @default(cuid())
+  userId     String
+  device     String
+  browser    String
+  location   String?
+  ipAddress  String?
+  userAgent  String?
+  lastActive DateTime @default(now())
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_sessions")
+}
+
